@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Overcooked-AI: Human-Agent / Behavioral Cloning Starter
 
 This starter implements the **human imitation partner** described in the CS495 proposal. It deliberately focuses on the supervised-learning side first. The resulting policy is intended to be loaded as a **test/evaluation partner** for an RL-controlled agent; it is not silently inserted into PPO/MAPPO training.
@@ -112,3 +113,6 @@ Keep the BC partner fixed across RL methods. Evaluate the RL agent with (a) its 
 ## Suggested first milestone
 
 Before training PPO or MAPPO, make one short human trajectory pass this entire pipeline: load -> inspect -> encode both player perspectives -> train BC -> produce one legal action in the environment. Then scale to the full dataset and layouts.
+=======
+# Projet_ML
+>>>>>>> 53f3407ccf6a56965e8f304dda508abe6c7b19a8

@@ -1,0 +1,68 @@
+{
+  "source_train_pickle": "overcooked_ai\\src\\human_aware_rl\\static\\human_data\\cleaned\\2020_hh_trials_train.pickle",
+  "source_test_pickle": "overcooked_ai\\src\\human_aware_rl\\static\\human_data\\cleaned\\2020_hh_trials_test.pickle",
+  "layouts": [
+    "cramped_corridor",
+    "counter_circuit",
+    "soup_coordination"
+  ],
+  "horizon": 400,
+  "observation_shape": [
+    11,
+    5,
+    26
+  ],
+  "layout_shapes": {
+    "counter_circuit": [
+      9,
+      5,
+      26
+    ],
+    "cramped_corridor": [
+      9,
+      5,
+      26
+    ],
+    "soup_coordination": [
+      11,
+      5,
+      26
+    ]
+  },
+  "action_order": [
+    "(0, -1)",
+    "(0, 1)",
+    "(1, 0)",
+    "(-1, 0)",
+    "(0, 0)",
+    "interact"
+  ],
+  "train_trials": 66,
+  "validation_trials": 12,
+  "test_trials": 31,
+  "train_action_counts": {
+    "0": 2798,
+    "1": 2413,
+    "2": 4461,
+    "3": 4907,
+    "4": 34205,
+    "5": 3440
+  },
+  "validation_action_counts": {
+    "0": 611,
+    "1": 526,
+    "2": 827,
+    "3": 868,
+    "4": 6039,
+    "5": 637
+  },
+  "test_action_counts": {
+    "0": 1260,
+    "1": 1108,
+    "2": 1984,
+    "3": 2099,
+    "4": 15792,
+    "5": 1709
+  },
+  "notes": "Inputs are uint8 lossless-state encodings from the repository. Each source timestep contributes one sample per human player. Validation was split by trial_id from the official training pickle; the official test pickle was kept separate."
+}

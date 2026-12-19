@@ -1,0 +1,32 @@
+# Python environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# IDE
+.vscode/
+.idea/
+
+# Original Overcooked repository (external dependency)
+overcooked_ai/
+
+# Generated datasets
+data/*.npz
+data/*.pickle
+data/*.pkl
+
+# Trained models and experiment outputs
+runs/
+*.pt
+*.pth
+*.ckpt
+
+# Temporary files
+*.log
+.DS_Store
+
+# Temporary repository inspection files
+overcooked_api_snippets.txt
+final_api_details.txt

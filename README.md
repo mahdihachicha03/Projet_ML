@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # Overcooked-AI: Human-Agent / Behavioral Cloning Starter
 
 This starter implements the **human imitation partner** described in the CS495 proposal. It deliberately focuses on the supervised-learning side first. The resulting policy is intended to be loaded as a **test/evaluation partner** for an RL-controlled agent; it is not silently inserted into PPO/MAPPO training.
@@ -92,7 +91,7 @@ human_partner = HumanImitationPartner(
     checkpoint_path="runs/human_bc/best_policy.pt",
     adapter=adapter,
     device="cpu",
-    deterministic=True,
+    deterministic=False,  # argmax gets stuck on STAY in real games; sample instead
 )
 
 # At each environment step, from the state seen by this player:
@@ -110,9 +109,62 @@ Do not judge the human partner only by classification accuracy. Report both:
 
 Keep the BC partner fixed across RL methods. Evaluate the RL agent with (a) its training/self-play partner, (b) independently trained partners, and (c) this held-out human-BC partner. Report mean and standard deviation across seeds.
 
+## 7. Play full games (`rl.play`)
+
+`rl/env.py` (`OvercookedGame`) runs the repository's game rules and returns both players' observations in the same padded `(11, 5, 26)` encoding as the BC dataset, so BC models and RL agents read identical inputs. Agents are given as specs: `random`, `stay`, `sample:PATH` (sample from a checkpoint's action probabilities) or `greedy:PATH` (always the most likely action).
+
+```powershell
+python -m rl.play --layout counter_circuit --episodes 10 `
+  --agent-a sample:runs/2020_human_bc_baseline/best_policy.pt `
+  --agent-b sample:runs/2020_human_bc_baseline/best_policy.pt
+```
+
+Seats alternate between games. The output reports mean score, soups delivered, and each agent's action frequencies.
+
+Use `sample:` for BC partners. With `greedy:`, two BC agents score 0 on every layout, because the most likely human action is almost always STAY. In sampled games, the baseline BC model stays still 54–71% of the time and presses INTERACT 5–11% of the time, close to the human data (about 66% and 7%). The class-balanced model stays still only 20–33% of the time and presses INTERACT about 33% of the time. The baseline is therefore used as the fixed human partner (`human_bc`).
+
+## 8. Train RL agents (`rl.ppo`)
+
+One script trains all three methods by self-play: one shared actor controls both players, each from its own point of view.
+
+| Method | Flags | Critic |
+|---|---|---|
+| PPO | `--critic local --arch cnn` | Sees the player's own view |
+| MAPPO | `--critic central --arch cnn` | Sees both players' views, stacked into 52 channels (training only) |
+| MAPPO + attention | `--critic central --arch attention` | As MAPPO; the actor uses self-attention over grid cells |
+
+```powershell
+python -m rl.ppo --layout soup_coordination --critic central --output-dir runs/rl/soup_coordination/mappo_s0 --seed 0
+```
+
+Outputs: `final_actor.pt` (same checkpoint keys as the BC models, so `rl.play`, `rl.evaluate` and `HumanImitationPartner` can load it), `best_actor.pt`, periodic `actor_<steps>.pt`, `history.json` (learning curve) and `config.json`. Default model sizes are small CNNs (24 channels), similar to the original Overcooked PPO; the BC-sized network trained about 4× slower on CPU.
+
+**Reward shaping.** The real reward (soups delivered) is too rare for agents that start out random. During training, each player also earns bonus rewards; their weight decays from 1 to 0 over the first 75% of training, so the final agent optimizes the real score.
+- The repository's bonuses: ingredient into a pot (+3), useful dish pickup (+3), soup pickup (+5).
+- Starting to cook a soup that matches an order (+3). The 2020 layouts need an explicit interact to start cooking, which the repository does not reward. Soups matching no order are worth 0, so starting one earns nothing.
+- Carrying soup toward a serving counter: +1 per step closer, −1 per step away. Dropping the soup takes the gain back; delivering keeps it. Without this, agents learned to pick soups up but never carried them to the counter.
+
+**Exploration.** The entropy bonus starts high (0.1) and anneals to 0.01. With a constant 0.01, agents on `cramped_corridor` stopped exploring and delivered no soups at all.
+
+## 9. Cross-play evaluation (`rl.evaluate`)
+
+Plays every pair of agents (both seats) and groups results by method. Name trained agents `method/seed`. Names without `/` are fixed partners.
+
+```powershell
+python -m rl.evaluate --layout soup_coordination --episodes 10 --output-dir runs/rl/soup_coordination/eval --agents `
+  ppo/s0=sample:runs/rl/soup_coordination/ppo_s0/final_actor.pt `
+  ppo/s1=sample:runs/rl/soup_coordination/ppo_s1/final_actor.pt `
+  human_bc=sample:runs/2020_human_bc_baseline/best_policy.pt
+```
+
+For each method, the summary reports mean score with: `self` (its training partner), `cross-seed` (same method, different seed: an unfamiliar AI) and each fixed partner such as `human_bc`. The drop from `self` to `human_bc` measures how well the method generalizes to a human-like partner.
+
+To train and evaluate everything (3 methods × 3 layouts × 2 seeds; finished runs are skipped on restart):
+
+```powershell
+.\scripts\run_rl_experiments.ps1
+```
+
 ## Suggested first milestone
 
 Before training PPO or MAPPO, make one short human trajectory pass this entire pipeline: load -> inspect -> encode both player perspectives -> train BC -> produce one legal action in the environment. Then scale to the full dataset and layouts.
-=======
-# Projet_ML
->>>>>>> 53f3407ccf6a56965e8f304dda508abe6c7b19a8

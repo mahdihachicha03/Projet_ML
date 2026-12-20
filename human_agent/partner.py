@@ -27,7 +27,12 @@ class HumanImitationPartner:
         self.deterministic = deterministic
         self.temperature = temperature
         checkpoint = torch.load(checkpoint_path, map_location=self.device, weights_only=False)
-        self.model, _ = build_policy(tuple(checkpoint["obs_shape"]), checkpoint["action_dim"])
+        self.model, _ = build_policy(
+            tuple(checkpoint["obs_shape"]),
+            checkpoint["action_dim"],
+            checkpoint.get("model_type"),
+            **checkpoint.get("model_kwargs", {}),
+        )
         self.model.load_state_dict(checkpoint["model_state_dict"])
         self.model.to(self.device).eval()
 

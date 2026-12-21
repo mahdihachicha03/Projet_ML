@@ -195,14 +195,33 @@ A browser demo where you cook together with any trained agent or with the human-
 python -m rl.demo --open        # http://127.0.0.1:7860
 ```
 
+- **Instructions:** a "How to play" window opens on first load. It explains the goal, the six cooking steps (illustrated with the game's own sprites), scoring and controls. Reopen it with **H**; a real-time game pauses while it is open.
 - **Setup:** pick a kitchen, a partner and which chef you play, then press **New game**. The partner list shows every finished run in `runs/rl/<layout>/` plus the BC model, so `counter_circuit` only offers the BC partner.
-- **Turn-based play:** each move advances the game one step, and the partner moves at the same time. Arrow keys move, **Space** interacts, **S** stays; the on-screen buttons do the same.
+- **Real-time mode (default):** the game ticks on its own at 3, 5 or 8 steps per second. Your latest key press is your move for the next tick (otherwise you stay), holding an arrow keeps walking, and the partner keeps working while you think. **P** pauses.
+- **Step-by-step mode:** the game waits for you, and every key press is one step.
+- **Controls:** arrow keys move, **Space** interacts, **S** stays; the on-screen buttons do the same.
 - **Partner's intentions:** "Show partner's next-move probabilities" draws the partner's action probabilities on the board. The partner samples its move from exactly these probabilities.
-- **End of game:** the final score is shown next to the partner's cross-play evaluation scores. Each finished game is saved to `runs/demo_games/` (layout, partner, both players' moves, score), which can be used to report results with real human players.
+- **End of game:** the final score is shown next to the partner's cross-play evaluation scores. Each finished game is saved to `runs/demo_games/` (layout, partner, mode, speed, both players' moves, score), which can be used to report results with real human players.
+- **Smooth display:** the board is sent as an inline image (about 11 KB, built in about 15 ms) with Gradio's loading overlay turned off, so frames swap without flicker.
 - **Sharing:** `--share` creates a temporary public link so others can play over the internet; anyone with the link can use your computer's CPU while it is open.
 
-The board is drawn with the repository's own `StateVisualizer` (pygame). Its module imports IPython and ipywidgets for Jupyter helpers that the demo does not use, so the demo registers empty stand-ins when those packages are not installed.
+### Version 2: browser-rendered game (`rl.web`)
 
-## Suggested first milestone
+A rebuilt demo with much smoother, higher-quality graphics. Version 1 above is kept unchanged.
 
-Before training PPO or MAPPO, make one short human trajectory pass this entire pipeline: load -> inspect -> encode both player perspectives -> train BC -> produce one legal action in the environment. Then scale to the full dataset and layouts.
+```powershell
+python -m rl.web --open         # http://127.0.0.1:8000
+```
+
+- **How it works:** the browser draws and animates the kitchen itself, at the screen's frame rate. The server (`rl/web/server.py`, FastAPI) only runs the game rules and the AI at a fixed tick rate, and streams each new state over a WebSocket.
+- **Visuals:** chefs glide between tiles instead of jumping. The art is crisp vector graphics at any screen size. Pots show their ingredients, a cooking-progress ring with a countdown and steam, and glow green when ready. Deliveries show a floating score (or "+0 not an order") with confetti and a chime.
+- **Screens:** a start menu with kitchen previews, a "How to play" screen, a pause overlay, a 3-2-1 countdown, and a game-over screen that compares your score with the agent's evaluation scores.
+- **Modes:** play as the blue or green chef, or **watch two AIs** (any pair of trained agents or the BC model), which is useful in a presentation.
+- **Controls:** arrows or WASD move (hold to keep walking), Space/E interacts, P/Esc pauses, I shows the AI's next-move probabilities, M toggles sound, H shows the help. On-screen buttons work with mouse or touch.
+- **Logs:** games are saved to `runs/demo_games/` like version 1, with `"version": "web"` and both players' moves.
+- **Shared code:** `rl/demo_core.py` holds the logic both versions use (partner list, model loading, evaluation scores, orders, game logs).
+- **Other devices:** `--host 0.0.0.0` lets phones or laptops on the same network play at `http://<your-ip>:8000`.
+
+Version 1's board is drawn with the repository's own `StateVisualizer` (pygame). Its module imports IPython and ipywidgets for Jupyter helpers that the demo does not use, so the demo registers empty stand-ins when those packages are not installed.
+
+

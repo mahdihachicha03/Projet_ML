@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Overcooked · Cook with an AI</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🍲 <strong>Overcooked</strong> <span>cook with an AI teammate</span></div>
+    <div class="hud" id="hud" hidden>
+      <div class="stat"><span class="label">Score</span><span class="value" id="score">0</span></div>
+      <div class="stat"><span class="label">Soups</span><span class="value" id="soups">0</span></div>
+      <div class="timer" title="Time left">
+        <div class="timer-fill" id="timer-fill"></div>
+        <span id="timer-text">0:00</span>
+      </div>
+    </div>
+    <div class="tools">
+      <button class="tool" id="btn-intent" title="Show the AI's next-move probabilities (I)" aria-pressed="false">👁</button>
+      <button class="tool" id="btn-sound" title="Sound on/off (M)" aria-pressed="true">🔊</button>
+      <button class="tool" id="btn-pause" title="Pause (P)" disabled>⏸</button>
+      <button class="tool" id="btn-menu" title="Settings / new game">☰</button>
+      <button class="tool" id="btn-help" title="How to play (H)">?</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="stage" id="stage">
+      <canvas id="board"></canvas>
+      <div class="banner" id="countdown" hidden></div>
+      <div class="banner small" id="paused" hidden>Paused<br><span>press P to resume</span></div>
+    </section>
+
+    <aside class="side">
+      <div class="card" id="players-card">
+        <h3>Team</h3>
+        <div id="players"></div>
+      </div>
+      <div class="card">
+        <h3>Orders</h3>
+        <div id="orders" class="orders"></div>
+        <p class="hint">Any other soup is worth <b>0</b>. ⭐ = bonus order.</p>
+      </div>
+      <div class="card controls" id="controls">
+        <h3>Controls</h3>
+        <div class="dpad">
+          <span></span><button data-action="0" title="Up">▲</button><span></span>
+          <button data-action="3" title="Left">◀</button><button data-action="4" title="Stay" class="stay">·</button><button data-action="2" title="Right">▶</button>
+          <span></span><button data-action="1" title="Down">▼</button><span></span>
+        </div>
+        <button class="interact" data-action="5">Interact <kbd>Space</kbd></button>
+        <p class="hint"><kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · hold to keep walking</p>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Start screen -->
+  <div class="modal" id="menu">
+    <div class="panel wide">
+      <h1>🍲 Cook with an AI teammate</h1>
+      <p class="lead">Team up with an AI chef trained in this project, or watch two AIs cook together.</p>
+
+      <h2>Kitchen</h2>
+      <div class="kitchens" id="kitchens"></div>
+
+      <div class="row">
+        <div class="field">
+          <h2>Play as</h2>
+          <div class="segmented" id="seat-choice">
+            <button data-seat="0" class="on"><span class="dot blue"></span>Blue chef</button>
+            <button data-seat="1"><span class="dot green"></span>Green chef</button>
+            <button data-seat="watch">👀 Watch two AIs</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="field">
+          <h2 id="partner-label">AI partner</h2>
+          <select id="partner"></select>
+        </div>
+        <div class="field" id="partner2-field" hidden>
+          <h2>Blue chef AI</h2>
+          <select id="partner2"></select>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="field">
+          <h2>Speed</h2>
+          <div class="segmented" id="speed-choice"></div>
+        </div>
+        <div class="field">
+          <h2>Game length</h2>
+          <div class="segmented" id="length-choice"></div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="secondary" id="menu-help">How to play</button>
+        <button class="primary" id="start">Start cooking!</button>
+      </div>
+      <p class="error" id="error" hidden></p>
+    </div>
+  </div>
+
+  <!-- How to play -->
+  <div class="modal" id="help" hidden>
+    <div class="panel wide">
+      <h1>How to play</h1>
+      <p class="lead">You and an AI chef share one kitchen. Cook soups that match an <b>order</b> and deliver them
+        before time runs out. Every delivered soup adds its points to your <b>team score</b>.</p>
+      <div class="steps" id="help-steps"></div>
+      <div class="note">⚠️ Only soups listed under <b>Orders</b> score points; ⭐ bonus orders are worth more.
+        Any other soup is worth <b>0</b>, so check the recipe before you start cooking.</div>
+      <div class="keys">
+        <div><kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> / <kbd>WASD</kbd></div><div>Move. Walking into a counter turns you to face it. Hold to keep walking.</div>
+        <div><kbd>Space</kbd> / <kbd>E</kbd></div><div>Interact: pick up, put down, use a pot, deliver</div>
+        <div><kbd>P</kbd> / <kbd>Esc</kbd></div><div>Pause / resume</div>
+        <div><kbd>I</kbd></div><div>Show the AI's next-move probabilities (arrows around its chef)</div>
+        <div><kbd>M</kbd> · <kbd>H</kbd></div><div>Sound on/off · show this help</div>
+      </div>
+      <p class="small">The game runs in real time: your AI partner keeps working while you think. It is either a
+        reinforcement-learning agent (PPO / MAPPO) trained by playing with copies of itself, or a model that imitates
+        recorded human players (BC). It cannot read your plans, so watch what it does and adapt.</p>
+      <div class="actions"><button class="primary" id="help-close">Got it!</button></div>
+    </div>
+  </div>
+
+  <!-- Game over -->
+  <div class="modal" id="gameover" hidden>
+    <div class="panel">
+      <h1 id="over-title">Time's up!</h1>
+      <div class="final">
+        <div><span class="big" id="over-score">0</span><span class="label">points</span></div>
+        <div><span class="big" id="over-soups">0</span><span class="label">soups</span></div>
+      </div>
+      <p id="over-reference" class="small"></p>
+      <div class="actions">
+        <button class="secondary" id="over-menu">Change settings</button>
+        <button class="primary" id="over-again">Play again</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/game.js"></script>
+</body>
+</html>

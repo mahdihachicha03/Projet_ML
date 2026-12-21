@@ -138,7 +138,13 @@ class OvercookedGame:
 
         soups = int(sum(events["soup_delivery"]))
         done = self.state.timestep >= self.horizon
-        return self.encode(), sparse, shaped, done, {"soups": soups}
+        info = {
+            "soups": soups,
+            # Per player, for displays that show who delivered what.
+            "delivered": [bool(d) for d in events["soup_delivery"]],
+            "points": [float(r) for r in infos["sparse_reward_by_agent"]],
+        }
+        return self.encode(), sparse, shaped, done, info
 
     def _cook_starts(self, joint_action) -> np.ndarray:
         """1.0 for each player whose interact will start cooking a soup that matches an order."""

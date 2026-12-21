@@ -1,6 +1,8 @@
 numpy>=1.24
 pandas>=2.0
 torch>=2.1
-# Play-with-the-agent demo (rl/demo.py)
+# Play-with-the-agent demos: rl/demo.py (v1) and rl/web (v2, uses fastapi + uvicorn, installed with gradio)
 gradio>=6.0
 pygame>=2.5
+websockets>=12
+matplotlib>=3.7  # report figures (report/make_figures.py)

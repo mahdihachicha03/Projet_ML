@@ -131,18 +131,27 @@ One script trains all three methods by self-play: one shared actor controls both
 |---|---|---|
 | PPO | `--critic local --arch cnn` | Sees the player's own view |
 | MAPPO | `--critic central --arch cnn` | Sees both players' views, stacked into 52 channels (training only) |
-| MAPPO + attention | `--critic central --arch attention` | As MAPPO; the actor uses self-attention over grid cells |
+| MAPPO + attention | `--critic central --arch attention` | As MAPPO; the actor uses one self-attention layer over grid cells (each cell is a token) |
 
 ```powershell
 python -m rl.ppo --layout soup_coordination --critic central --output-dir runs/rl/soup_coordination/mappo_s0 --seed 0
 ```
 
-Outputs: `final_actor.pt` (same checkpoint keys as the BC models, so `rl.play`, `rl.evaluate` and `HumanImitationPartner` can load it), `best_actor.pt`, periodic `actor_<steps>.pt`, `history.json` (learning curve) and `config.json`. Default model sizes are small CNNs (24 channels), similar to the original Overcooked PPO; the BC-sized network trained about 4× slower on CPU.
+Outputs: `final_actor.pt` (same checkpoint keys as the BC models, so `rl.play`, `rl.evaluate` and `HumanImitationPartner` can load it), `best_actor.pt`, periodic `actor_<steps>.pt`, `history.json` (learning curve), `config.json` and `checkpoint.pt`. Default model sizes are small CNNs (24 channels), similar to the original Overcooked PPO; the BC-sized network trained about 4× slower on CPU.
+
+`checkpoint.pt` holds the full training state and is rewritten about every 10 updates. It is written to a temporary file and then renamed, so a crash never corrupts it. Rerunning the same command with `--resume` continues from it. `final_actor.pt` is written last, so its presence means the run finished.
 
 **Reward shaping.** The real reward (soups delivered) is too rare for agents that start out random. During training, each player also earns bonus rewards; their weight decays from 1 to 0 over the first 75% of training, so the final agent optimizes the real score.
-- The repository's bonuses: ingredient into a pot (+3), useful dish pickup (+3), soup pickup (+5).
-- Starting to cook a soup that matches an order (+3). The 2020 layouts need an explicit interact to start cooking, which the repository does not reward. Soups matching no order are worth 0, so starting one earns nothing.
-- Carrying soup toward a serving counter: +1 per step closer, −1 per step away. Dropping the soup takes the gain back; delivering keeps it. Without this, agents learned to pick soups up but never carried them to the counter.
+In these 2020 layouts a soup that matches no order is worth 0, so every bonus is tied to soups that can score:
+- The repository's bonuses: ingredient into a pot (+3), useful dish pickup (+3), filling a dish with soup (+5). The ingredient bonus is paid only when the pot can still make a soup worth points (the repository's own "viable potting" test). The +5 is paid only when the soup matches an order. Without these limits, agents on `counter_circuit` farmed bonuses by cooking worthless one-onion soups.
+- Starting to cook a soup that matches an order (+3). The 2020 layouts need an explicit interact to start cooking, which the repository does not reward.
+- Carrying items toward where they are needed: about +1 per step closer, −1 per step away.
+  - Soup is carried toward a serving counter.
+  - An ingredient is carried toward the nearest pot that can still use it: not full, not cooking, and still able to make a soup that matches an order.
+  - Dropping the item, or potting it uselessly, takes the gain back; viable potting and delivering keep it.
+  - This is potential-based shaping (F = γΦ(s′) − Φ(s), γ = 0.99), so it cannot be farmed, and standing still while holding an item costs a little every step.
+
+  Without it, agents on `cramped_corridor` picked soups up but never carried them to the counter, and agents on `counter_circuit` never carried ingredients around the ring to the pots. Earlier versions also taught agents to park next to a pot holding a dish, or an ingredient for a full pot, instead of starting to cook. That is why dishes get no carrying bonus and ingredients only count toward pots that can use them.
 
 **Exploration.** The entropy bonus starts high (0.1) and anneals to 0.01. With a constant 0.01, agents on `cramped_corridor` stopped exploring and delivered no soups at all.
 
@@ -159,11 +168,40 @@ python -m rl.evaluate --layout soup_coordination --episodes 10 --output-dir runs
 
 For each method, the summary reports mean score with: `self` (its training partner), `cross-seed` (same method, different seed: an unfamiliar AI) and each fixed partner such as `human_bc`. The drop from `self` to `human_bc` measures how well the method generalizes to a human-like partner.
 
-To train and evaluate everything (3 methods × 3 layouts × 2 seeds; finished runs are skipped on restart):
+## 10. Run all experiments (`rl.run_queue`)
+
+The plan is 10 training runs of 2M steps each, then cross-play evaluation per layout:
+- PPO and MAPPO on `cramped_corridor` and `soup_coordination`, 2 seeds each;
+- MAPPO + attention with 2 seeds on `cramped_corridor` only, to fit a ~10 hour CPU budget.
+
+`counter_circuit` is left out by default. Its valid orders all need an onion *and* a tomato, fetched from the far side of a ring, and with the final reward shaping its agents did not learn at all: the policy was unchanged after 350k steps. Earlier shaping versions got stuck in useless loops there. Add it back with `--layouts cramped_corridor counter_circuit soup_coordination`.
 
 ```powershell
-.\scripts\run_rl_experiments.ps1
+.\scripts\start_training.ps1                        # starts the queue in a minimized window
+.\.venv\Scripts\python.exe -m rl.run_queue --list    # what is finished / in progress
 ```
+
+- Runs 2 jobs at a time (`--workers`), with 4 PyTorch threads each (`--threads`).
+- **Safe to interrupt.** After a crash, a shutdown or closing the window, run `start_training.ps1` again. Finished runs are skipped and interrupted runs resume from their last checkpoint. A run that crashes is retried twice automatically.
+- Keeps Windows from sleeping while it runs. It cannot prevent a shutdown from closing the lid or a flat battery, so keep the laptop plugged in.
+- `runs/rl/queue.log` records what started, finished or failed. Each run's progress is in `runs/rl/<layout>/<method>_s<seed>/train.log`.
+- Results: `runs/rl/<layout>/eval/summary.json` and `matrix_reward.csv`.
+
+## 11. Play with a trained agent (`rl.demo`)
+
+A browser demo where you cook together with any trained agent or with the human-like BC model.
+
+```powershell
+python -m rl.demo --open        # http://127.0.0.1:7860
+```
+
+- **Setup:** pick a kitchen, a partner and which chef you play, then press **New game**. The partner list shows every finished run in `runs/rl/<layout>/` plus the BC model, so `counter_circuit` only offers the BC partner.
+- **Turn-based play:** each move advances the game one step, and the partner moves at the same time. Arrow keys move, **Space** interacts, **S** stays; the on-screen buttons do the same.
+- **Partner's intentions:** "Show partner's next-move probabilities" draws the partner's action probabilities on the board. The partner samples its move from exactly these probabilities.
+- **End of game:** the final score is shown next to the partner's cross-play evaluation scores. Each finished game is saved to `runs/demo_games/` (layout, partner, both players' moves, score), which can be used to report results with real human players.
+- **Sharing:** `--share` creates a temporary public link so others can play over the internet; anyone with the link can use your computer's CPU while it is open.
+
+The board is drawn with the repository's own `StateVisualizer` (pygame). Its module imports IPython and ipywidgets for Jupyter helpers that the demo does not use, so the demo registers empty stand-ins when those packages are not installed.
 
 ## Suggested first milestone
 

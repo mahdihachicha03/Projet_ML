@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import time
 from collections import deque
@@ -38,6 +39,13 @@ def critic_input(obs: torch.Tensor, central: bool) -> torch.Tensor:
     return torch.cat([obs, partner], dim=-1)
 
 
+def atomic_save(obj, path: Path):
+    """Write to a temporary file, then rename: a crash mid-write never leaves a broken file."""
+    tmp = path.with_name(path.name + ".tmp")
+    torch.save(obj, tmp)
+    os.replace(tmp, path)
+
+
 def save_policy(
     model: nn.Module,
     model_type: str,
@@ -47,7 +55,7 @@ def save_policy(
     extra: dict | None = None,
 ):
     # Same keys as human_agent.train_bc, so PolicyAgent / HumanImitationPartner load it.
-    torch.save(
+    atomic_save(
         {
             "model_state_dict": model.state_dict(),
             "obs_shape": tuple(obs_shape),
@@ -71,6 +79,8 @@ def main():
     parser.add_argument("--channels", type=int, default=24, help="CNN width (actor and critic)")
     parser.add_argument("--hidden", type=int, default=128, help="CNN hidden layer size")
     parser.add_argument("--d-model", type=int, default=32, help="Attention token size")
+    parser.add_argument("--attn-layers", type=int, default=1,
+                        help="Attention layers (1 keeps CPU training time manageable)")
     parser.add_argument("--total-steps", type=int, default=2_000_000, help="Environment steps (all envs)")
     parser.add_argument("--num-envs", type=int, default=8)
     parser.add_argument("--rollout-steps", type=int, default=400, help="Steps per env per update")
@@ -95,6 +105,10 @@ def main():
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--threads", type=int, default=0, help="CPU threads for PyTorch (0 = default)")
+    parser.add_argument("--checkpoint-every", type=int, default=10,
+                        help="Save resumable training state every N updates")
+    parser.add_argument("--resume", action="store_true",
+                        help="Continue from OUTPUT_DIR/checkpoint.pt if it exists")
     args = parser.parse_args()
 
     set_seed(args.seed)
@@ -105,6 +119,7 @@ def main():
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "config.json").write_text(json.dumps(vars(args), indent=2))
+    checkpoint_path = out_dir / "checkpoint.pt"
 
     games = [OvercookedGame(args.layout, args.repo_src, args.horizon) for _ in range(args.num_envs)]
     obs_shape = games[0].obs_shape
@@ -113,7 +128,10 @@ def main():
 
     # One shared actor plays both seats (self-play); the critic is a separate network.
     cnn_kwargs = {"channels": args.channels, "hidden": args.hidden}
-    actor_kwargs = {"d_model": args.d_model} if args.arch == "attention" else cnn_kwargs
+    if args.arch == "attention":
+        actor_kwargs = {"d_model": args.d_model, "n_layers": args.attn_layers}
+    else:
+        actor_kwargs = cnn_kwargs
     actor, actor_type = build_policy(obs_shape, ACTION_DIM, args.arch, **actor_kwargs)
     critic, _ = build_policy(critic_shape, 1, "cnn", **cnn_kwargs)
     actor.to(device)
@@ -146,10 +164,32 @@ def main():
     global_step = 0
     best_reward = -np.inf
     next_save = args.save_every
-    start = time.time()
+    start_update = 1
     n_updates = max(1, args.total_steps // (N * T))
 
-    for update in range(1, n_updates + 1):
+    if args.resume and checkpoint_path.exists():
+        # Games restart from fresh episodes; everything that affects learning is restored.
+        ckpt = torch.load(checkpoint_path, map_location=device, weights_only=False)
+        actor.load_state_dict(ckpt["actor"])
+        critic.load_state_dict(ckpt["critic"])
+        optimizer.load_state_dict(ckpt["optimizer"])
+        history = ckpt["history"]
+        global_step = ckpt["global_step"]
+        best_reward = ckpt["best_reward"]
+        next_save = ckpt["next_save"]
+        start_update = ckpt["update"] + 1
+        recent_rewards.extend(ckpt["recent_rewards"])
+        recent_bonus.extend(ckpt["recent_bonus"])
+        recent_soups.extend(ckpt["recent_soups"])
+        random.setstate(ckpt["rng_python"])
+        np.random.set_state(ckpt["rng_numpy"])
+        torch.set_rng_state(ckpt["rng_torch"])
+        print(f"Resumed from update {ckpt['update']} ({global_step:,} steps)", flush=True)
+
+    start = time.time()
+    start_step = global_step
+
+    for update in range(start_update, n_updates + 1):
         frac = 1.0 - (update - 1) / n_updates
         for group in optimizer.param_groups:
             group["lr"] = args.lr * frac
@@ -260,7 +300,7 @@ def main():
             "episode_soups": mean_soups,
             "episode_bonus": mean_bonus,
             "shaping_weight": max(0.0, 1.0 - global_step / shaping_horizon),
-            "steps_per_sec": global_step / (time.time() - start),
+            "steps_per_sec": (global_step - start_step) / (time.time() - start),
             **{k: float(np.mean(v)) for k, v in stats.items()},
         }
         history.append(row)
@@ -281,10 +321,31 @@ def main():
             save_policy(actor, actor_type, actor_kwargs, obs_shape, out_dir / f"actor_{global_step}.pt", meta)
             next_save += args.save_every
         (out_dir / "history.json").write_text(json.dumps(history, indent=2))
+        if update % args.checkpoint_every == 0 or update == n_updates:
+            atomic_save(
+                {
+                    "actor": actor.state_dict(),
+                    "critic": critic.state_dict(),
+                    "optimizer": optimizer.state_dict(),
+                    "update": update,
+                    "global_step": global_step,
+                    "history": history,
+                    "best_reward": best_reward,
+                    "next_save": next_save,
+                    "recent_rewards": list(recent_rewards),
+                    "recent_bonus": list(recent_bonus),
+                    "recent_soups": list(recent_soups),
+                    "rng_python": random.getstate(),
+                    "rng_numpy": np.random.get_state(),
+                    "rng_torch": torch.get_rng_state(),
+                },
+                checkpoint_path,
+            )
 
+    torch.save(critic.state_dict(), out_dir / "final_critic.pt")
+    # final_actor.pt is written last: its presence marks the run as finished.
     save_policy(actor, actor_type, actor_kwargs, obs_shape, out_dir / "final_actor.pt",
                 {"layout": args.layout, "critic": args.critic, "steps": global_step, "seed": args.seed})
-    torch.save(critic.state_dict(), out_dir / "final_critic.pt")
     print(f"Done in {(time.time() - start) / 60:.1f} min. Saved to {out_dir}")
 
 
